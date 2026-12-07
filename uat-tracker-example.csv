@@ -1,0 +1,8 @@
+# All names, companies, dates and figures in this example are fictional, created only to show how the template works.
+ID,Scenario,Steps,Expected,Actual,Result,Defect ID,Retest,Notes
+TC-01,Sign up in the loyalty app for Starfruit Grocers (Project Starfruit),Open the app; enter a name and phone number; confirm the welcome screen.,A new loyalty account is created and the welcome screen shows 0 points.,Account created; welcome screen shows 0 points.,Pass,,Not needed,Run by Maya Chen.
+TC-02,Earn points after payment,Buy groceries at the pilot till; pay; open the app.,Points for the purchase appear in the app within five minutes.,Points did not appear until the next day.,Fail,DEF-01,Pass,Fixed by Omar Haddad; retested by Lena Fischer.
+TC-03,Redeem a voucher at the till,Open a voucher in the app; show it at the till; pay.,The voucher value comes off the bill and the voucher shows as used.,Voucher came off the bill and shows as used.,Pass,,Not needed,Run by Tom Okafor.
+TC-04,Check a printed voucher expiry date,Print a voucher at the pilot till; read the expiry date.,The expiry date is one month after the print date.,The expiry date is one month after the print date.,Pass,,Not needed,"Expiry correct on the reprint; the pilot batch reprint is still open, see R-06. Run by Lena Fischer."
+TC-05,Use the app without a phone signal,Switch the phone to flight mode; open the app; show the loyalty card.,The loyalty card shows without a signal.,Loyalty card shows without a signal.,Pass,,Not needed,Run by Maya Chen.
+TC-06,Check the launch-day sign-up flow,Sign up a new shopper at the pilot till; confirm the welcome points.,Sign-up completes at the till and welcome points appear.,Sign-up completes and welcome points appear.,Pass,,Not needed,Run by Tom Okafor.
