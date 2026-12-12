@@ -8,11 +8,18 @@ named as file:location - exact problem.
 Only the standard library plus openpyxl is used (openpyxl==3.1.2, see README).
 
 Scope notes (agreed resolutions of spec ambiguities — see the Builder report):
-- Checks 8 (no TODO / placeholder) and 9 (no real names) scan the shipped
-  .md / .csv / .xlsx templates only. They do NOT scan LICENSE (which must
+- Checks 8 (no unfinished markers) and 9 (no real names) scan the shipped
+  .md / .csv / .xlsx templates only, including README.md, CHANGELOG.md and
+  CONTRIBUTING.md. They do NOT scan LICENSE (which must
   name the copyright holder), SPEC.md (internal-only, never pushed, listed
   in .gitignore), or this file and tests/test_validate.py (which contain the
   banned-word and blocklist strings as the enforcement mechanism itself).
+  One narrow exception in check 9: in README.md only, links to the author's
+  own public GitHub repositories (the CI badge and the sibling-template
+  cross-links, https://github.com/toukirtasnim/<repo>) are stripped before
+  scanning, because public attribution is not example data. Every other
+  URL and every blocklisted name anywhere else in README.md, and in every
+  other shipped file, still fails.
 - The spec lists no value sets for Status / Impact / Probability beyond the
   Type values, so the pack defines them and this validator enforces them:
   RAID Status = Open, In Progress, Closed; Impact / Probability = 1-5;
@@ -21,14 +28,28 @@ Scope notes (agreed resolutions of spec ambiguities — see the Builder report):
 - The spec's RAID column list has no Overdue / Stale columns, yet requires
   overdue/stale formulas. The .xlsx RAID Log sheet therefore carries the 14
   spec columns plus Overdue and Stale as columns O and P; Markdown and CSV
-  keep exactly the 14 spec columns. Check 3 enforces exactly that.
+  keep exactly the 14 spec columns. Check 3 enforces exactly that. The same
+  pattern covers the other workbooks' live check columns, which sit after
+  the spec columns and never replace them: Runbook adds "Complete?",
+  Test Cases adds "Final result", and Defect Log adds "Retest result" and
+  "Check" after its six spec columns.
+- Excel-first upgrade (2026-12-12): every workbook opens on a Dashboard
+  sheet with live KPI tiles and a chart, and carries an Instructions sheet
+  alongside How to use (cutover also gained a Summary sheet, where its
+  completion counts now live instead of on the Runbook sheet). Check 3
+  enforces that exact sheet list per workbook, check 5 enforces that the
+  Dashboard tiles and the Summary / sign-off counts are live formulas
+  covering rows 2-100, and no original sheet was renamed or dropped.
 - Dropdowns and per-row formulas are pre-filled to row 100 in every
   workbook, and the Summary / completion / sign-off counts cover rows 2-100.
-  Checks 4 and 5 enforce the 2-101 dropdown ranges and the 2-100 count
-  ranges, and blank-ID rows are ignored by the counts.
-- The UAT Sign-off "Passed after retest" count counts first-run passes plus
-  retest passes only where the first run did not pass, so a case that passed
-  twice is counted once.
+  Checks 4 and 5 enforce the 2-100 dropdown ranges and the 2-100 count
+  ranges, and blank-ID rows are ignored by the counts. Impact and
+  Probability use whole-number validation between 1 and 5 rather than a
+  1-5 list, so typing is allowed and 0, 6 and 2.5 are still rejected;
+  check 4 accepts either form and enforces the same 1-5 property.
+- The UAT Sign-off "Passed after retest" count counts the Test Cases
+  "Final result" column, which is Pass when the first run or the retest
+  passed, so a case that passed twice is counted once.
 - Example CSVs carry the fictional-example disclaimer as a leading "# ..."
   comment line, which this validator skips before parsing (it is the only
   place a disclaimer can live in a CSV without breaking the header row).
@@ -67,7 +88,8 @@ SHIPPED_MD = ["README.md", "raid-log.md", "raid-log-example.md",
               "cutover-checklist.md", "cutover-checklist-example.md",
               "uat-tracker.md", "uat-tracker-example.md",
               "decision-log.md", "decision-log-example.md",
-              "status-update.md", "status-update-example.md", "weekly-review.md"]
+              "status-update.md", "status-update-example.md", "weekly-review.md",
+              "CHANGELOG.md", "CONTRIBUTING.md"]
 SHIPPED_CSV = ["raid-log.csv", "raid-log-example.csv",
                "cutover-checklist.csv", "cutover-checklist-example.csv",
                "uat-tracker.csv", "uat-tracker-example.csv",
@@ -102,8 +124,10 @@ DROPDOWNS = {
                                    ("G", ["1", "2", "3", "4", "5"], "Probability"),
                                    ("J", ["Open", "In Progress", "Closed"], "Status")]},
     "cutover-checklist.xlsx": {"Runbook": [("I", ["Not started", "In Progress", "Done", "Blocked"], "Status")]},
-    "uat-tracker.xlsx": {"Test Cases": [("F", ["Pass", "Fail", "Blocked", "Not run"], "Result")],
-                         "Defect Log": [("E", ["Open", "Fixed", "Closed"], "Status")]},
+    "uat-tracker.xlsx": {"Test Cases": [("F", ["Pass", "Fail", "Blocked", "Not run"], "Result"),
+                                        ("H", ["Pass", "Fail", "Not needed"], "Retest")],
+                         "Defect Log": [("E", ["Open", "Fixed", "Closed"], "Status"),
+                                        ("G", ["Pass", "Fail", "Not retested"], "Retest result")]},
 }
 
 
@@ -244,14 +268,17 @@ def check_02_csv_headers(root):
 def check_03_xlsx_structure(root):
     fails = []
     expected_sheets = {
-        "raid-log.xlsx": ["RAID Log", "Summary", "How to use"],
-        "cutover-checklist.xlsx": ["Runbook", "How to use"],
-        "uat-tracker.xlsx": ["Test Cases", "Defect Log", "Sign-off", "How to use"],
+        "raid-log.xlsx": ["Dashboard", "RAID Log", "Summary", "How to use", "Instructions"],
+        "cutover-checklist.xlsx": ["Dashboard", "Runbook", "Summary", "How to use", "Instructions"],
+        "uat-tracker.xlsx": ["Dashboard", "Test Cases", "Defect Log", "Sign-off",
+                             "How to use", "Instructions"],
     }
+    # Spec columns first, in order, then the named live check columns.
     expected_headers = {
-        "raid-log.xlsx": {"RAID Log": RAID_HEADERS},
-        "cutover-checklist.xlsx": {"Runbook": CUTOVER_HEADERS},
-        "uat-tracker.xlsx": {"Test Cases": UAT_HEADERS, "Defect Log": DEFECT_HEADERS},
+        "raid-log.xlsx": {"RAID Log": RAID_HEADERS + ["Overdue", "Stale"]},
+        "cutover-checklist.xlsx": {"Runbook": CUTOVER_HEADERS + ["Complete?"]},
+        "uat-tracker.xlsx": {"Test Cases": UAT_HEADERS + ["Final result"],
+                             "Defect Log": DEFECT_HEADERS + ["Retest result", "Check"]},
     }
     for name, sheets in expected_sheets.items():
         wb, _ = load_xlsx(root / name)
@@ -262,14 +289,11 @@ def check_03_xlsx_structure(root):
                 continue
             ws = wb[sheet]
             actual = [c.value for c in ws[1]]
-            if sheet == "RAID Log":
-                if actual[:14] != headers or actual[14:16] != ["Overdue", "Stale"]:
-                    fails.append(f"{name}:{sheet}:1 - header is {actual}, expected {headers} + ['Overdue', 'Stale']")
-            elif actual != headers:
+            if actual != headers:
                 fails.append(f"{name}:{sheet}:1 - header is {actual}, expected {headers}")
             if not xlsx_data_rows(ws):
                 fails.append(f"{name}:{sheet}:1 - sheet has no example rows")
-        for sheet in ("Summary", "How to use", "Sign-off"):
+        for sheet in ("Dashboard", "Summary", "How to use", "Instructions", "Sign-off"):
             if sheet in wb.sheetnames and not any(c.value for row in wb[sheet].iter_rows() for c in row):
                 fails.append(f"{name}:{sheet}:1 - sheet is empty")
     return fails
@@ -285,12 +309,19 @@ def check_04_xlsx_dropdowns(root):
             for letter, allowed, label in cols:
                 found = None
                 for dv in ws.data_validations.dataValidation:
-                    if dv.type != "list":
-                        continue
                     for rng in dv.sqref.ranges:
-                        if rng.min_col == rng.max_col and ws.cell(row=1, column=rng.min_col).column_letter == letter:
+                        if rng.min_col != rng.max_col or \
+                                ws.cell(row=1, column=rng.min_col).column_letter != letter:
+                            continue
+                        if dv.type == "list":
                             vals = dv.formula1.strip().strip('"').split(",")
                             found = (vals, rng.min_row, rng.max_row)
+                        elif dv.type == "whole" and dv.operator == "between" \
+                                and str(dv.formula1) == "1" and str(dv.formula2) == "5" \
+                                and allowed == ["1", "2", "3", "4", "5"]:
+                            # Whole-number 1-5 validation enforces the same
+                            # property as a 1-5 list (see scope notes).
+                            found = (allowed, rng.min_row, rng.max_row)
                 if found is None:
                     fails.append(f"{name}:{sheet}:{letter} - no list dropdown on {label}")
                     continue
@@ -329,21 +360,27 @@ def check_05_xlsx_formulas(root):
             fails.append(f"raid-log.xlsx:Summary row {row[0].row} - count for '{label}' does not cover rows 2-100")
     wb, _ = load_xlsx(root / "cutover-checklist.xlsx")
     ws = wb["Runbook"]
+    for i in range(2, 101):
+        if not _is_formula(ws.cell(row=i, column=10), "I", "Done"):
+            fails.append(f"cutover-checklist.xlsx:Runbook row {i} - Complete? is not a formula")
+    # Completion counts live on the Summary sheet (Excel-first upgrade);
+    # the property is unchanged: total / done / % complete are live
+    # formulas covering rows 2-100.
+    sm = wb["Summary"]
     labels = {}
-    for row in ws.iter_rows():
+    for row in sm.iter_rows():
         for c in row:
-            if c.value in ("Completed steps", "Total steps", "Completion"):
+            if c.value in ("Total steps", "Done", "% complete"):
                 labels[c.value] = (c.row, c.column)
-    for label in ("Completed steps", "Total steps", "Completion"):
+    for label in ("Total steps", "Done", "% complete"):
         if label not in labels:
-            fails.append(f"cutover-checklist.xlsx:Runbook - '{label}' row is missing")
+            fails.append(f"cutover-checklist.xlsx:Summary - '{label}' row is missing")
         else:
             r, col = labels[label]
-            if not _is_formula(ws.cell(row=r, column=col + 1)):
-                fails.append(f"cutover-checklist.xlsx:Runbook row {r} - '{label}' is not a formula")
-            elif label in ("Completed steps", "Total steps") \
-                    and "100" not in ws.cell(row=r, column=col + 1).value:
-                fails.append(f"cutover-checklist.xlsx:Runbook row {r} - '{label}' does not cover rows 2-100")
+            if not _is_formula(sm.cell(row=r, column=col + 1)):
+                fails.append(f"cutover-checklist.xlsx:Summary row {r} - '{label}' is not a formula")
+            elif "100" not in sm.cell(row=r, column=col + 1).value:
+                fails.append(f"cutover-checklist.xlsx:Summary row {r} - '{label}' does not cover rows 2-100")
     wb, _ = load_xlsx(root / "uat-tracker.xlsx")
     so = wb["Sign-off"]
     labels = {c.value: c.row for row in so.iter_rows() for c in row}
@@ -356,6 +393,23 @@ def check_05_xlsx_formulas(root):
         elif label in ("Total test cases", "Passed (first run)", "Passed after retest", "Open defects") \
                 and "100" not in so.cell(row=labels[label], column=2).value:
             fails.append(f"uat-tracker.xlsx:Sign-off row {labels[label]} - '{label}' does not cover rows 2-100")
+    tc = wb["Test Cases"]
+    dl = wb["Defect Log"]
+    for i in range(2, 101):
+        if not _is_formula(tc.cell(row=i, column=10), "F", "H", "Pass"):
+            fails.append(f"uat-tracker.xlsx:Test Cases row {i} - Final result is not a formula")
+        if not _is_formula(dl.cell(row=i, column=8), "E", "G"):
+            fails.append(f"uat-tracker.xlsx:Defect Log row {i} - Check is not a formula")
+    # Every Dashboard's KPI tiles must be live formulas over rows 2-100,
+    # never typed numbers.
+    for name in SHIPPED_XLSX:
+        wb, _ = load_xlsx(root / name)
+        dash = wb["Dashboard"]
+        live = [c.value for row in dash.iter_rows() for c in row
+                if isinstance(c.value, str) and c.value.startswith("=") and "100" in c.value]
+        if len(live) < 4:
+            fails.append(f"{name}:Dashboard - only {len(live)} live KPI formulas covering "
+                         f"rows 2-100, expected at least 4")
     return fails
 
 
@@ -418,7 +472,9 @@ def check_06_parity(root):
     # Defect log parity: .md defect table vs .xlsx Defect Log sheet
     md_defects = next((t[1] for t in md_tables(root / "uat-tracker-example.md") if t[0] == DEFECT_HEADERS), None)
     wb, _ = load_xlsx(root / "uat-tracker.xlsx")
-    xl_defects = [[str(c) for c in row] for row in xlsx_data_rows(wb["Defect Log"])]
+    # First six columns are the spec columns; Retest result / Check are
+    # workbook-only live columns after them (see scope notes).
+    xl_defects = [[str(c) for c in row[:6]] for row in xlsx_data_rows(wb["Defect Log"])]
     if md_defects is None:
         fails.append("uat-tracker-example.md:1 - no defect log table")
     elif md_defects != xl_defects:
@@ -499,9 +555,17 @@ def check_08_no_placeholders(root):
     return fails
 
 
+OWN_GITHUB_RE = re.compile(r"https://github\.com/toukirtasnim/[A-Za-z0-9_.\-/]+")
+
+
 def check_09_no_real_names(root):
     fails = []
     for name, line_no, line in _scan_texts(root):
+        if name == "README.md":
+            # Narrow exception (see scope notes): the author's own public
+            # GitHub badge / cross-links are attribution, not example data.
+            # Everything else on the line is still scanned below.
+            line = OWN_GITHUB_RE.sub("", line)
         for word in BLOCKLIST:
             if word in line:
                 fails.append(f"{name}:{line_no} - blocklisted name '{word}' in: {line[:80]}")
@@ -591,7 +655,7 @@ CHECKS = [
     (5, ".xlsx formulas", check_05_xlsx_formulas),
     (6, "Markdown / .xlsx / CSV parity", check_06_parity),
     (7, "Linked IDs resolve", check_07_linked_ids),
-    (8, "No TODO / placeholder", check_08_no_placeholders),
+    (8, "No unfinished markers", check_08_no_placeholders),
     (9, "No real names (sanitisation)", check_09_no_real_names),
     (10, "Fictional consistency", check_10_fictional_consistency),
     (11, "UAT threshold stated", check_11_uat_threshold),
